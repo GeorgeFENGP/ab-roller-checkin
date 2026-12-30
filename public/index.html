@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+  <meta name="theme-color" content="#0f172a">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>健腹轮打卡 · Keep 肘撑回弹</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="8"></circle>
+            <path d="M12 4v16M4 12h16"></path>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <div class="brand-title">健腹轮打卡</div>
+          <div class="brand-sub">Keep 肘撑回弹</div>
+        </div>
+      </div>
+      <div class="date-chip" id="todayChip">--</div>
+    </header>
+
+    <main class="main">
+      <!-- 首页 -->
+      <section class="view" id="view-home">
+        <div class="goal-card">
+          <div class="goal-head">
+            <div>
+              <div class="eyebrow" id="homeDateLabel">今日</div>
+              <h1 class="goal-title">今日训练目标</h1>
+            </div>
+            <span class="status-pill" id="homeStatusPill">未开始</span>
+          </div>
+
+          <div class="goal-body">
+            <div class="ring-wrap">
+              <svg class="ring" viewBox="0 0 120 120" aria-hidden="true">
+                <circle class="ring-bg" cx="60" cy="60" r="52"></circle>
+                <circle class="ring-fg" id="progressRing" cx="60" cy="60" r="52"></circle>
+              </svg>
+              <div class="ring-label">
+                <div class="ring-num" id="ringNum">0/5</div>
+                <div class="ring-unit">轮</div>
+              </div>
+            </div>
+            <div class="goal-meta">
+              <div class="meta-line"><span>每日轮次</span><strong id="goalRounds">5 轮</strong></div>
+              <div class="meta-line"><span>每轮往返</span><strong id="goalReps">15 次</strong></div>
+              <div class="meta-line"><span>轮间休息</span><strong id="goalRest">60 秒</strong></div>
+              <div class="meta-total" id="goalTotal">累计目标 75 次往返</div>
+            </div>
+          </div>
+
+          <div class="progress-note" id="progressNote">今日尚未开始打卡</div>
+          <button class="btn btn-primary btn-lg" id="startBtn" type="button">开始今日打卡</button>
+        </div>
+
+        <div class="stats-row">
+          <div class="stat-card">
+            <div class="stat-value" id="statStreak">0</div>
+            <div class="stat-label">连续达标(天)</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-value" id="statDays">0</div>
+            <div class="stat-label">累计打卡(天)</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-value" id="statReps">0</div>
+            <div class="stat-label">累计往返(次)</div>
+          </div>
+        </div>
+
+        <div class="section-head">
+          <h2>往日打卡</h2>
+          <span class="section-sub" id="historyCount"></span>
+        </div>
+        <div id="historyList" class="history-list"></div>
+      </section>
+
+      <!-- 训练页 -->
+      <section class="view hidden" id="view-training">
+        <button class="back-btn" id="backHomeBtn" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+          返回首页
+        </button>
+
+        <div class="section-head training-head">
+          <h2>今日打卡</h2>
+          <span class="section-sub" id="trainingSummary">5 轮 × 15 次往返</span>
+        </div>
+
+        <div class="rest-panel hidden" id="restPanel">
+          <div class="rest-ring-wrap">
+            <svg class="ring rest-ring" viewBox="0 0 120 120" aria-hidden="true">
+              <circle class="ring-bg" cx="60" cy="60" r="52"></circle>
+              <circle class="ring-fg rest-ring-fg" id="restRing" cx="60" cy="60" r="52"></circle>
+            </svg>
+            <div class="ring-label">
+              <div class="ring-num" id="restSeconds">60</div>
+              <div class="ring-unit">秒</div>
+            </div>
+          </div>
+          <div class="rest-title" id="restTitle">轮间休息</div>
+          <div class="rest-desc" id="restDesc">倒计时结束后开始下一轮</div>
+        </div>
+
+        <div class="ready-banner hidden" id="readyBanner"></div>
+
+        <div class="rounds-card">
+          <div class="rounds-card-head">
+            <span>轮次清单</span>
+            <span id="roundsProgressText">0 / 5 已完成</span>
+          </div>
+          <div id="roundsList" class="rounds-list"></div>
+        </div>
+
+        <div class="training-hint">
+          器械无法自动计数或计时，请完成当前轮的全部往返后，手动点击一次记录本轮完成。
+        </div>
+
+        <button class="btn btn-primary btn-lg" id="completeRoundBtn" type="button">完成第 1 轮</button>
+        <button class="btn btn-ghost" id="resetTodayBtn" type="button">重置今日打卡</button>
+      </section>
+
+      <!-- 设置页 -->
+      <section class="view hidden" id="view-settings">
+        <div class="section-head">
+          <h2>训练设置</h2>
+        </div>
+        <form class="settings-card" id="settingsForm">
+          <div class="field">
+            <label for="inputRounds">每日轮次</label>
+            <div class="stepper">
+              <button type="button" class="step-btn" data-target="inputRounds" data-delta="-1" aria-label="减少轮次">−</button>
+              <input id="inputRounds" type="number" min="1" max="30" inputmode="numeric" required>
+              <button type="button" class="step-btn" data-target="inputRounds" data-delta="1" aria-label="增加轮次">+</button>
+            </div>
+          </div>
+          <div class="field">
+            <label for="inputReps">每轮往返次数</label>
+            <div class="stepper">
+              <button type="button" class="step-btn" data-target="inputReps" data-delta="-1" aria-label="减少次数">−</button>
+              <input id="inputReps" type="number" min="1" max="200" inputmode="numeric" required>
+              <button type="button" class="step-btn" data-target="inputReps" data-delta="1" aria-label="增加次数">+</button>
+            </div>
+          </div>
+          <div class="field">
+            <label for="inputRest">轮间休息（秒）</label>
+            <div class="stepper">
+              <button type="button" class="step-btn" data-target="inputRest" data-delta="-10" aria-label="减少休息秒数">−</button>
+              <input id="inputRest" type="number" min="10" max="600" step="10" inputmode="numeric" required>
+              <button type="button" class="step-btn" data-target="inputRest" data-delta="10" aria-label="增加休息秒数">+</button>
+            </div>
+          </div>
+          <button class="btn btn-primary btn-lg" type="submit">保存设置</button>
+        </form>
+        <p class="settings-note" id="settingsNote">默认值：每天 5 轮、每轮 15 次往返、轮间休息 60 秒。修改后用于下次打卡；若今日训练已开始，本轮训练维持开始时的目标。</p>
+      </section>
+    </main>
+
+    <nav class="tabbar" aria-label="主导航">
+      <button class="tab active" id="tabHome" type="button" data-view="home">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
+        <span>首页</span>
+      </button>
+      <button class="tab" id="tabSettings" type="button" data-view="settings">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        <span>设置</span>
+      </button>
+    </nav>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </div>
+  <script src="/app.js"></script>
+</body>
+</html>
