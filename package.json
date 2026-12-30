@@ -1,0 +1,13 @@
+{
+  "name": "ab-roller-checkin",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Keep 肘撑回弹健腹轮训练打卡应用",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
