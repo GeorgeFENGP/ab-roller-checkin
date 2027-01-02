@@ -8,6 +8,13 @@ let timerId = null;
 let toastId = null;
 let wasResting = false;
 let audioCtx = null;
+let beepTimers = [];
+let activeRestKey = null;
+let playedBeeps = new Set();
+let readyPlayed = false;
+let calYear = Number(currentDate.slice(0, 4));
+let calMonth = Number(currentDate.slice(5, 7)) - 1;
+let selectedDate = currentDate;
 
 function localDate(d = new Date()) {
   const y = d.getFullYear();
@@ -53,26 +60,90 @@ async function api(path, body) {
   return json;
 }
 
-function notifyReady() {
-  if (navigator.vibrate) navigator.vibrate([180, 100, 180]);
+/* ---------- 声音与倒计时提示 ---------- */
+
+function unlockAudio() {
   try {
     const Ctx = window.AudioContext || window.webkitAudioContext;
     if (!Ctx) return;
     if (!audioCtx) audioCtx = new Ctx();
+    if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+  } catch (e) {
+    // 浏览器不支持音频时静音
+  }
+}
+
+function tone(freq, duration, volume) {
+  unlockAudio();
+  if (!audioCtx) return;
+  try {
+    const now = audioCtx.currentTime;
     const osc = audioCtx.createOscillator();
     const gain = audioCtx.createGain();
     osc.type = 'sine';
-    osc.frequency.value = 660;
-    gain.gain.setValueAtTime(0.001, audioCtx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.12, audioCtx.currentTime + 0.02);
-    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.35);
+    osc.frequency.value = freq;
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(volume, now + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
     osc.connect(gain).connect(audioCtx.destination);
-    osc.start();
-    osc.stop(audioCtx.currentTime + 0.36);
+    osc.start(now);
+    osc.stop(now + duration + 0.02);
   } catch (e) {
     // 浏览器禁止自动播放时静音即可
   }
 }
+
+function playBeep() {
+  tone(880, 0.08, 0.14);
+}
+
+function notifyReady() {
+  if (navigator.vibrate) navigator.vibrate([180, 100, 180]);
+  tone(660, 0.32, 0.12);
+}
+
+function clearRestAudio() {
+  beepTimers.forEach((id) => clearTimeout(id));
+  beepTimers = [];
+  activeRestKey = null;
+  playedBeeps = new Set();
+  readyPlayed = false;
+}
+
+// 以服务端 restEndsAt 为基准，按绝对时刻调度 5、4、3、2、1 秒的「滴」声，
+// 每个整秒只触发一次；倒计时结束时播放一次开始下一轮提示。
+function scheduleRestAudio(restEndsAt) {
+  if (!restEndsAt) return;
+  if (activeRestKey === restEndsAt) return;
+  clearRestAudio();
+  activeRestKey = restEndsAt;
+  const end = Number(restEndsAt);
+  if (!Number.isFinite(end)) return;
+
+  for (let n = 5; n >= 1; n -= 1) {
+    const target = end - n * 1000;
+    const delay = target - Date.now();
+    if (delay < -300) continue;
+    const key = `${end}:${n}`;
+    const fire = () => {
+      if (activeRestKey !== end || playedBeeps.has(key)) return;
+      if (Date.now() > end - 150) return;
+      playedBeeps.add(key);
+      playBeep();
+    };
+    beepTimers.push(setTimeout(fire, Math.max(0, delay)));
+  }
+
+  beepTimers.push(setTimeout(() => {
+    if (activeRestKey !== end || readyPlayed) return;
+    readyPlayed = true;
+    notifyReady();
+  }, Math.max(0, end - Date.now())));
+}
+
+document.addEventListener('pointerdown', unlockAudio, { passive: true });
+
+/* ---------- 状态与渲染 ---------- */
 
 function sessionInfo() {
   const active = data.active;
@@ -118,6 +189,66 @@ function restRemaining(info) {
 
 function setRing(el, ratio) {
   el.style.strokeDashoffset = String(CIRCUMFERENCE * (1 - Math.min(1, Math.max(0, ratio))));
+}
+
+function recordMap() {
+  const map = {};
+  (data.records || []).forEach((r) => {
+    if (r && r.date) map[r.date] = r;
+  });
+  return map;
+}
+
+function dayStatus(dateStr, map) {
+  if (dateStr === currentDate && data.active) {
+    return {
+      cls: 'partial',
+      mark: '·',
+      label: `进行中 · 已完成 ${data.active.completedRounds}/${data.active.rounds} 轮`
+    };
+  }
+  const r = map[dateStr];
+  if (!r || !(Number(r.completedRounds) > 0)) {
+    return { cls: 'empty', mark: '', label: '未打卡' };
+  }
+  const detail = `${r.completedRounds}/${r.rounds} 轮 · ${r.totalReps} 次往返`;
+  if (r.completed) return { cls: 'done', mark: '✓', label: `${detail} · 已完成` };
+  return { cls: 'partial', mark: '·', label: `${detail} · 未完成` };
+}
+
+function renderCalendar() {
+  const map = recordMap();
+  const monthKey = `${calYear}-${String(calMonth + 1).padStart(2, '0')}`;
+  const prefix = `${monthKey}-`;
+  let monthDays = 0;
+  Object.keys(map).forEach((d) => {
+    if (d.startsWith(prefix) && Number(map[d].completedRounds) > 0) monthDays += 1;
+  });
+
+  $('calMonthLabel').textContent = `${calYear}年${calMonth + 1}月`;
+  $('calMonthCount').textContent = monthDays ? `打卡 ${monthDays} 天` : '';
+  $('nextMonthBtn').disabled = calYear === Number(currentDate.slice(0, 4))
+    && calMonth === Number(currentDate.slice(5, 7)) - 1;
+
+  const firstOffset = (new Date(calYear, calMonth, 1).getDay() + 6) % 7;
+  const days = new Date(calYear, calMonth + 1, 0).getDate();
+  const cells = [];
+  for (let i = 0; i < firstOffset; i += 1) {
+    cells.push('<div class="cal-cell blank" aria-hidden="true"></div>');
+  }
+  for (let d = 1; d <= days; d += 1) {
+    const ds = `${monthKey}-${String(d).padStart(2, '0')}`;
+    const st = dayStatus(ds, map);
+    const cls = ['cal-cell', `st-${st.cls}`];
+    if (ds === currentDate) cls.push('is-today');
+    if (ds === selectedDate) cls.push('is-selected');
+    cells.push(`<button type="button" class="${cls.join(' ')}" data-date="${ds}" title="${st.label}"><span>${d}</span>${st.mark ? `<span class="cal-mark">${st.mark}</span>` : ''}</button>`);
+  }
+  $('calendarGrid').innerHTML = cells.join('');
+
+  const sel = dayStatus(selectedDate, map);
+  const label = selectedDate === currentDate ? '今天' : formatDate(selectedDate).short;
+  $('calDetail').textContent = `${label} · ${sel.label}`;
 }
 
 function renderHome() {
@@ -174,34 +305,13 @@ function renderHome() {
   $('statDays').textContent = data.stats.totalDays;
   $('statReps').textContent = data.stats.totalReps;
 
-  const past = data.records.filter((r) => r.date < currentDate);
-  $('historyCount').textContent = past.length ? `共 ${past.length} 天` : '';
-  const list = $('historyList');
-  if (!past.length) {
-    list.innerHTML = '<div class="empty-state">还没有往日打卡记录，完成今天的训练后这里会显示记录。</div>';
-    return;
-  }
-  list.innerHTML = past.slice(0, 30).map((r) => {
-    const f = formatDate(r.date);
-    const done = r.completed;
-    return `<div class="history-item">
-      <div>
-        <div class="history-date">${f.short}</div>
-        <div class="history-week">${f.week}</div>
-      </div>
-      <div class="history-right">
-        <div class="history-detail">${r.completedRounds}/${r.rounds} 轮 · ${r.totalReps} 次往返</div>
-        <span class="badge ${done ? 'done' : 'partial'}">${done ? '已完成' : '未完成'}</span>
-      </div>
-    </div>`;
-  }).join('');
+  renderCalendar();
 }
 
 function renderTraining() {
   const info = sessionInfo();
   const remaining = restRemaining(info);
   const resting = remaining > 0;
-  wasResting = resting;
 
   $('trainingSummary').textContent = `${info.total} 轮 × ${info.reps} 次往返 · 休息 ${info.restSeconds} 秒`;
   $('roundsProgressText').textContent = `${info.done} / ${info.total} 已完成`;
@@ -244,23 +354,16 @@ function renderTraining() {
   const rows = [];
   for (let i = 1; i <= info.total; i += 1) {
     let cls = '';
-    let stateText = '待开始';
-    if (i <= info.done) {
-      cls = 'done';
-      stateText = '已完成 ✓';
-    } else if (i === info.done + 1 && !info.isDone) {
-      cls = 'current';
-      stateText = resting ? '休息后开始' : '本轮进行中';
-    }
+    if (i <= info.done) cls = 'done';
+    else if (i === info.done + 1 && !info.isDone) cls = 'current';
     rows.push(`<div class="round-item ${cls}">
-      <div>
-        <div class="round-name">第 ${i} 轮</div>
-        <div class="round-reps">${info.reps} 次往返</div>
-      </div>
-      <div class="round-state">${stateText}</div>
+      <div class="round-name">第 ${i} 轮</div>
+      <div class="round-reps">${info.reps} 次</div>
     </div>`);
   }
-  $('roundsList').innerHTML = rows.join('');
+  const list = $('roundsList');
+  list.classList.toggle('dense', info.total > 10);
+  list.innerHTML = rows.join('');
 }
 
 function renderSettingsInputs() {
@@ -271,6 +374,7 @@ function renderSettingsInputs() {
 
 function render() {
   if (!data) return;
+  scheduleRestAudio(sessionInfo().restEndsAt);
   renderHome();
   renderTraining();
 }
@@ -280,26 +384,24 @@ function startTimer() {
   timerId = setInterval(() => {
     const info = sessionInfo();
     const remaining = restRemaining(info);
+    scheduleRestAudio(info.restEndsAt);
     if (!info.active) return;
 
     if (remaining > 0) {
-      if (view === 'training' || view === 'home') {
-        $('restSeconds').textContent = remaining;
-        setRing($('restRing'), remaining / info.restSeconds);
-        if (view === 'home') {
-          $('progressNote').textContent = `第 ${info.done} 轮已完成，休息 ${remaining} 秒后开始第 ${info.done + 1} 轮`;
-          $('startBtn').textContent = '查看休息倒计时';
-        } else {
-          $('completeRoundBtn').textContent = `休息中 · ${remaining} 秒后开始第 ${info.done + 1} 轮`;
-        }
+      $('restSeconds').textContent = remaining;
+      setRing($('restRing'), remaining / info.restSeconds);
+      if (view === 'home') {
+        $('progressNote').textContent = `第 ${info.done} 轮已完成，休息 ${remaining} 秒后开始第 ${info.done + 1} 轮`;
+        $('startBtn').textContent = '查看休息倒计时';
+      } else if (view === 'training') {
+        $('completeRoundBtn').textContent = `休息中 · ${remaining} 秒后开始第 ${info.done + 1} 轮`;
       }
       wasResting = true;
     } else if (wasResting) {
       wasResting = false;
-      notifyReady();
       render();
     }
-  }, 250);
+  }, 200);
 }
 
 function setView(next) {
@@ -356,6 +458,8 @@ $('completeRoundBtn').addEventListener('click', async () => {
 $('resetTodayBtn').addEventListener('click', async () => {
   if (!window.confirm('确定清空今日打卡记录并重新开始吗？')) return;
   try {
+    clearRestAudio();
+    wasResting = false;
     data = await api('/api/reset', {});
     render();
     setView('home');
@@ -395,10 +499,32 @@ document.querySelectorAll('.tab').forEach((tab) => {
   tab.addEventListener('click', () => setView(tab.dataset.view));
 });
 
+$('prevMonthBtn').addEventListener('click', () => {
+  calMonth -= 1;
+  if (calMonth < 0) { calMonth = 11; calYear -= 1; }
+  renderCalendar();
+});
+
+$('nextMonthBtn').addEventListener('click', () => {
+  calMonth += 1;
+  if (calMonth > 11) { calMonth = 0; calYear += 1; }
+  renderCalendar();
+});
+
+$('calendarGrid').addEventListener('click', (e) => {
+  const cell = e.target.closest('.cal-cell[data-date]');
+  if (!cell) return;
+  selectedDate = cell.dataset.date;
+  renderCalendar();
+});
+
 setInterval(() => {
   const now = localDate();
   if (now !== currentDate) {
     currentDate = now;
+    selectedDate = now;
+    calYear = Number(now.slice(0, 4));
+    calMonth = Number(now.slice(5, 7)) - 1;
     refresh().catch(() => {});
   }
 }, 15000);
